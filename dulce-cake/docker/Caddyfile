@@ -1,0 +1,51 @@
+# Configuração do servidor web (FrankenPHP = Caddy + PHP).
+# Documentação: https://frankenphp.dev/docs/config e https://caddyserver.com/docs/caddyfile
+#
+# O domínio vem da variável SERVER_NAME (definida no docker-compose.yml).
+# Com um domínio de verdade, o Caddy:
+#   - emite e renova o certificado HTTPS sozinho (Let's Encrypt);
+#   - redireciona http:// para https:// automaticamente;
+#   - fala HTTP/2 e HTTP/3.
+
+{
+	# O container não é dono do sistema: não tenta instalar o certificado local.
+	skip_install_trust
+
+	# E-mail usado pelo Let's Encrypt (vem de ACME_EMAIL no .env).
+	{$CADDY_GLOBAL_OPTIONS}
+
+	frankenphp {
+		{$FRANKENPHP_CONFIG}
+	}
+}
+
+{$SERVER_NAME:localhost} {
+	root * /app/public
+
+	encode zstd br gzip
+
+	# Arquivos do React: o nome muda a cada versão (tem hash), então o
+	# navegador pode guardar por 1 ano. Se o arquivo não existir, é 404 de
+	# verdade (e não a página do site).
+	handle /build/* {
+		header Cache-Control "public, max-age=31536000, immutable"
+		header X-Content-Type-Options "nosniff"
+		file_server
+	}
+
+	# Fotos dos bolos enviadas pelo painel (nomes aleatórios, nunca reaproveitados).
+	handle /storage/* {
+		header Cache-Control "public, max-age=604800"
+		header X-Content-Type-Options "nosniff"
+		file_server
+	}
+
+	# Todo o resto vai para o Laravel (API + página do React).
+	# Os cabeçalhos de segurança (CSP, HSTS...) são colocados pelo próprio Laravel.
+	handle {
+		php_server
+	}
+
+	# Não anuncia o nome do servidor.
+	header -Server
+}

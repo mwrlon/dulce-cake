@@ -1,0 +1,44 @@
+# Fora da imagem: segredos, dependências (são instaladas no build) e arquivos de desenvolvimento.
+
+# Segredos
+.env
+.env.*
+auth.json
+
+# Dependências e arquivos gerados (o build refaz tudo)
+node_modules
+vendor
+public/build
+public/hot
+public/storage
+
+# Dados locais
+storage/logs/*
+storage/framework/cache/data/*
+storage/framework/sessions/*
+storage/framework/views/*
+storage/app/public/*
+bootstrap/cache/*.php
+
+# Desenvolvimento
+.git
+.gitignore
+.gitattributes
+.editorconfig
+.styleci.yml
+.idea
+.vscode
+.phpunit.cache
+.phpunit.result.cache
+phpunit.xml
+tests
+*.log
+*.zip
+
+# Docker e documentação
+Dockerfile
+docker-compose*.yml
+.dockerignore
+README.md
+DEPLOY.md
+ai_log.md

@@ -1,0 +1,116 @@
+# Dulce Cake: produção (Ubuntu + Docker). Passo a passo completo no DEPLOY.md.
+#
+#   cd /var/www/dulcecake
+#   cp .env.production.example .env   (e preencha o .env)
+#   sudo docker compose up -d --build
+#
+# Dois containers:
+#   app -> site (Laravel + React) servido pelo FrankenPHP/Caddy, com HTTPS automático
+#   db  -> MySQL (só o "app" enxerga; a porta do banco NÃO é aberta para a internet)
+
+name: dulcecake
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: dulcecake/app:latest
+    container_name: dulcecake-app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp" # HTTP/3
+    environment:
+      # ---- Servidor web / HTTPS ----
+      SERVER_NAME: ${APP_DOMAIN:-dulcecake.com.br}
+      CADDY_GLOBAL_OPTIONS: "email ${ACME_EMAIL:?Defina ACME_EMAIL no arquivo .env}"
+
+      # ---- Laravel ----
+      APP_NAME: ${APP_NAME:-Dulce Cake}
+      APP_ENV: production
+      APP_DEBUG: "false"
+      APP_URL: https://${APP_DOMAIN:-dulcecake.com.br}
+      APP_KEY: ${APP_KEY:?Defina APP_KEY no arquivo .env}
+      APP_LOCALE: pt_BR
+      APP_FALLBACK_LOCALE: pt_BR
+      BCRYPT_ROUNDS: "12"
+      LOG_CHANNEL: stderr
+      LOG_LEVEL: ${LOG_LEVEL:-warning}
+
+      # ---- Banco ----
+      DB_CONNECTION: mysql
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_DATABASE: ${DB_DATABASE:-dulce_cake}
+      DB_USERNAME: ${DB_USERNAME:-dulce}
+      DB_PASSWORD: ${DB_PASSWORD:?Defina DB_PASSWORD no arquivo .env}
+
+      # ---- Sessão e segurança ----
+      SESSION_DRIVER: database
+      SESSION_LIFETIME: "120"
+      SESSION_ENCRYPT: "true"
+      SESSION_SECURE_COOKIE: "true"
+      SESSION_SAME_SITE: lax
+      CACHE_STORE: database
+      QUEUE_CONNECTION: sync
+      FILESYSTEM_DISK: local
+      MAIL_MAILER: log
+      MAIL_FROM_ADDRESS: contato@${APP_DOMAIN:-dulcecake.com.br}
+      MAIL_FROM_NAME: ${APP_NAME:-Dulce Cake}
+
+      # ---- Conta da dona / do dono (usada só pelo comando do DEPLOY.md) ----
+      OWNER_NAME: ${OWNER_NAME:-Dulce Cake}
+      OWNER_EMAIL: ${OWNER_EMAIL:-}
+      OWNER_PASSWORD: ${OWNER_PASSWORD:-}
+    volumes:
+      - storage:/app/storage # fotos enviadas, sessões, logs
+      - caddy_data:/data # certificados HTTPS (não apague!)
+      - caddy_config:/config
+    # Roda sem privilégios, com só a permissão de abrir as portas 80 e 443.
+    # (Não use "no-new-privileges" aqui: ele bloqueia essa permissão.)
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    stop_grace_period: 30s
+    logging: *default-logging
+
+  db:
+    image: mysql:8.4
+    container_name: dulcecake-db
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --performance-schema=OFF # economiza memória em VMs pequenas
+    environment:
+      MYSQL_DATABASE: ${DB_DATABASE:-dulce_cake}
+      MYSQL_USER: ${DB_USERNAME:-dulce}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Defina DB_PASSWORD no arquivo .env}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Defina DB_ROOT_PASSWORD no arquivo .env}
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", 'mysqladmin ping -h 127.0.0.1 -uroot -p"$$MYSQL_ROOT_PASSWORD" --silent']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    logging: *default-logging
+
+volumes:
+  storage:
+  db_data:
+  caddy_data:
+  caddy_config:
